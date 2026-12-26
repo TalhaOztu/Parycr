@@ -1,25 +1,28 @@
 # `parycr` Progress
 
-- **Current Status:** Milestone 3.3 complete — awaiting approval before `Milestone 3.4`
+- **Current Status:** Milestone 3.4 complete — awaiting approval before `Milestone 3.5`
 - **Completed Milestones:**
   - `Phase 1` (`f8cc7f4`): Deep analysis of uploaded `scrcpy 5.2` source (`docs/ANALYSIS.md`)
   - `Phase 2` (`bf32e09`): Architecture & crate design (`docs/ARCHITECTURE.md`)
   - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, compiled `android-server/` (`parycr-server.dex`, 30 KiB)
   - `Milestone 3.2` (`b70c10c`): Zero-external-crate `parycr-decoder` & `parycr-audio`
-  - `Milestone 3.3`: Zero-external-crate `parycr-render` (WGSL/GLSL YUV→RGB + Bilinear/Bicubic/Lanczos3 anti-ringing + AMD CAS shaders, lock-free SPSC `VideoFrameQueue` smart drop, `FramePacer`, CPU oracle, Wayland/X11/Vulkan/EGL/GL/Win32/DX12/Metal probes + live headless EGL GLSL compile) and `parycr-control` (`AKEYCODE`/`AMETA`, HiDPI/4-rotation `InputMapper`, OS-isolated Wayland/X11/Win32/AppKit clipboard, FNV-1a echo-free `ClipboardSync` + atomic `Ctrl+V`/`Cmd+V` paste)
-- **Created / Modified Files (Milestone 3.3):**
+  - `Milestone 3.3` (`67fd62f`): Zero-external-crate `parycr-render` & `parycr-control`
+  - `Milestone 3.4`: End-to-end integration in `parycr-core` (`SessionConfig`, AIMD `BitrateController`, `AvSyncMonitor`, `SystemDiagnostics`, 4-thread `MirrorSession` over video/audio/control sockets) and `parycr-cli` (all required flags, `--probe`, `--list-devices`, Unix/Windows signal handling)
+- **Created / Modified Files (Milestone 3.4):**
   - `Cargo.toml`, `Cargo.lock`
-  - `crates/parycr-render/` (`Cargo.toml`, `src/{lib,error,dynlib,shaders,pacer,cpu_pipeline}.rs`, `src/platform/{mod,unix,windows,macos}.rs`)
-  - `crates/parycr-control/` (`Cargo.toml`, `src/{lib,error,keycodes,input,sync}.rs`, `src/clipboard/{mod,unix,windows,macos}.rs`)
+  - `crates/parycr-core/` (`Cargo.toml`, `src/{lib,error,config,adaptive,diagnostics,session}.rs`)
+  - `crates/parycr-cli/` (`Cargo.toml`, `src/{main,args,signal}.rs`)
   - `PROGRESS.md`
 - **Last Passing Verification Commands:**
   - `cargo check --workspace --offline`
-  - `cargo test --workspace --offline` (**34 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render incl. live EGL GLSL compile & Lanczos3/CAS + 6 control incl. bidirectional echo suppression & Ctrl+V/Cmd+V paste)
+  - `cargo test --workspace --offline` (**41 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render + 6 control + 5 core incl. 3-socket loopback integration test + 2 cli)
   - `cargo clippy --workspace --offline --all-targets -- -D warnings`
-  - `! rg -n 'todo!\(|unimplemented!\(' crates/`
-- **Git Commit:** `feat: milestone 3.3 gpu renderer and input clipboard control` (3.2 SHA: `b70c10c`; 3.3 SHA recorded in next update)
+  - `! rg -n 'todo!\(|unimplemented!\(' crates/` (`NO_STUBS_FOUND`)
+  - `cargo run --offline -p parycr-cli -- --help`, `--version` (`parycr 0.1.0 (linux-x86_64)`), `--probe` (x11, vulkan/opengl/software, ffmpeg hw bridge, pipewire/pulseaudio/alsa/null, X11 clipboard)
+- **Git Commit:** `feat: milestone 3.4 core session integration and cli` (3.3 SHA: `67fd62f`; 3.4 SHA recorded in next update)
 - **Known Issues / Pre-Flight Notes:**
-  - `index.crates.io` remains unreachable offline; all 6 crates compile and test 100% offline with zero external crates.io dependencies.
-  - Native OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) is probed and GL/EGL planar texture + GLSL compile is live-tested; full `wgpu` window swapchain binding can be noted as a follow-up when online or wired to X11/Wayland/Win32/AppKit surface presenters.
+  - `index.crates.io` remains unreachable offline; all 8 crates compile and test 100% offline with zero external crates.io dependencies.
+  - Native OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) is probed and GL/EGL planar texture + GLSL compile is live-tested; full `wgpu` window swapchain binding remains a follow-up when online or wired to native surface presenters.
+  - `VideoCodec::H265` uses `FallbackDecoder` when HW decode is unavailable.
   - Non-Linux `#[cfg(target_os = ...)]` modules (`windows.rs`, `macos.rs`, `freebsd.rs`) were audited manually (not cross-compiled on Linux x86_64).
-- **Next Milestone ID:** `Milestone 3.4` (`parycr-core` and `parycr-cli` end-to-end integration)
+- **Next Milestone ID:** `Milestone 3.5` (full workspace audit, release build size/optimization check, and cross-platform `README.md`)

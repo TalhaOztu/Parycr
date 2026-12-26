@@ -1,0 +1,16 @@
+[package]
+name = "parycr-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Session orchestration, AIMD bitrate adaptation, A/V sync monitoring, and diagnostics for parycr"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }
+parycr-adb = { path = "../parycr-adb" }
+parycr-decoder = { path = "../parycr-decoder" }
+parycr-audio = { path = "../parycr-audio" }
+parycr-render = { path = "../parycr-render" }
+parycr-control = { path = "../parycr-control" }

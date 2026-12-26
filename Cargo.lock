@@ -17,10 +17,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "parycr-cli"
+version = "0.1.0"
+dependencies = [
+ "parycr-adb",
+ "parycr-audio",
+ "parycr-core",
+ "parycr-decoder",
+ "parycr-protocol",
+ "parycr-render",
+]
+
+[[package]]
 name = "parycr-control"
 version = "0.1.0"
 dependencies = [
  "parycr-protocol",
+]
+
+[[package]]
+name = "parycr-core"
+version = "0.1.0"
+dependencies = [
+ "parycr-adb",
+ "parycr-audio",
+ "parycr-control",
+ "parycr-decoder",
+ "parycr-protocol",
+ "parycr-render",
 ]
 
 [[package]]

@@ -1,0 +1,20 @@
+[package]
+name = "parycr-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Command-line entry point for the parycr Android screen mirroring application"
+
+[[bin]]
+name = "parycr"
+path = "src/main.rs"
+
+[dependencies]
+parycr-core = { path = "../parycr-core" }
+parycr-protocol = { path = "../parycr-protocol" }
+parycr-adb = { path = "../parycr-adb" }
+parycr-decoder = { path = "../parycr-decoder" }
+parycr-audio = { path = "../parycr-audio" }
+parycr-render = { path = "../parycr-render" }
