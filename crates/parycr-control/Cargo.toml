@@ -1,0 +1,11 @@
+[package]
+name = "parycr-control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Host input injection mapping and echo-suppressed bidirectional clipboard sync for parycr"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }

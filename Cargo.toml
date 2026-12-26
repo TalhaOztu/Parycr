@@ -5,6 +5,8 @@ members = [
     "crates/parycr-adb",
     "crates/parycr-decoder",
     "crates/parycr-audio",
+    "crates/parycr-render",
+    "crates/parycr-control",
 ]
 
 [workspace.package]

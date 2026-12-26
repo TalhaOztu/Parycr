@@ -1,0 +1,12 @@
+[package]
+name = "parycr-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Cross-platform GPU YUV->RGB renderer with Lanczos3/Bicubic/CAS shaders, smart frame dropping, and pacing"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }
+parycr-decoder = { path = "../parycr-decoder" }

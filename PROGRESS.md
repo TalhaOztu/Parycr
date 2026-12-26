@@ -1,29 +1,25 @@
 # `parycr` Progress
 
-- **Current Status:** Milestone 3.2 complete — awaiting approval before `Milestone 3.3`
+- **Current Status:** Milestone 3.3 complete — awaiting approval before `Milestone 3.4`
 - **Completed Milestones:**
   - `Phase 1` (`f8cc7f4`): Deep analysis of uploaded `scrcpy 5.2` source (`docs/ANALYSIS.md`)
   - `Phase 2` (`bf32e09`): Architecture & crate design (`docs/ARCHITECTURE.md`)
-  - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, and compiled `android-server/` (`parycr-server.dex`, 30 KiB)
-  - `Milestone 3.2`: Zero-external-crate `parycr-decoder` (FramePool, bitstream parsers, HW probes + FFmpeg HW driver, runtime-loaded OpenH264 & dav1d) and `parycr-audio` (wait-free SPSC ring, RFC 6716 TOC + runtime-loaded `libopus` + PLC, adaptive jitter buffer + PI Catmull-Rom drift resampler, PipeWire/Pulse/ALSA/OSSv4/sndio/WASAPI/CoreAudio backends)
-- **Environment & Toolchain:**
-  - Rust: `rustc 1.100.0`, `cargo 1.100.0`, `clippy 0.1.100` (`/opt/cargo/bin`)
-  - Runtime shared libs verified on VM: `libopenh264.so.7`, `libdav1d.so.7`, `libavcodec.so.60`, `libavutil.so.58`, `libva.so.2`, `libva-drm.so.2`, `libvulkan.so.1`, `libopus.so.0`, `libpulse-simple.so.0`, `libpipewire-0.3.so.0`, `libasound.so.2`, `libsndio.so.7`
-  - Reference source: `/tmp/scrcpy-ref/scrcpy-master` (untracked; never copy into repo)
-- **Created / Modified Files (Milestone 3.2):**
+  - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, compiled `android-server/` (`parycr-server.dex`, 30 KiB)
+  - `Milestone 3.2` (`b70c10c`): Zero-external-crate `parycr-decoder` & `parycr-audio`
+  - `Milestone 3.3`: Zero-external-crate `parycr-render` (WGSL/GLSL YUV→RGB + Bilinear/Bicubic/Lanczos3 anti-ringing + AMD CAS shaders, lock-free SPSC `VideoFrameQueue` smart drop, `FramePacer`, CPU oracle, Wayland/X11/Vulkan/EGL/GL/Win32/DX12/Metal probes + live headless EGL GLSL compile) and `parycr-control` (`AKEYCODE`/`AMETA`, HiDPI/4-rotation `InputMapper`, OS-isolated Wayland/X11/Win32/AppKit clipboard, FNV-1a echo-free `ClipboardSync` + atomic `Ctrl+V`/`Cmd+V` paste)
+- **Created / Modified Files (Milestone 3.3):**
   - `Cargo.toml`, `Cargo.lock`
-  - `crates/parycr-decoder/` (`Cargo.toml`, `src/{lib,error,dynlib,frame,bitstream}.rs`, `src/hw/{mod,unix,windows,macos,ffmpeg_hw}.rs`, `src/sw/{mod,openh264,dav1d,fallback}.rs`)
-  - `crates/parycr-audio/` (`Cargo.toml`, `src/{lib,error,dynlib,ring,opus,jitter}.rs`, `src/output/{mod,linux,freebsd,windows,macos}.rs`)
+  - `crates/parycr-render/` (`Cargo.toml`, `src/{lib,error,dynlib,shaders,pacer,cpu_pipeline}.rs`, `src/platform/{mod,unix,windows,macos}.rs`)
+  - `crates/parycr-control/` (`Cargo.toml`, `src/{lib,error,keycodes,input,sync}.rs`, `src/clipboard/{mod,unix,windows,macos}.rs`)
   - `PROGRESS.md`
 - **Last Passing Verification Commands:**
   - `cargo check --workspace --offline`
-  - `cargo test --workspace --offline` (**22 passed**: 6 protocol + 4 adb + 6 decoder incl. live `libopenh264.so.7` 64×64 roundtrip & `dav1d` init + 6 audio incl. live `libopus.so.0` roundtrip/PLC & SPSC 100k stress)
+  - `cargo test --workspace --offline` (**34 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render incl. live EGL GLSL compile & Lanczos3/CAS + 6 control incl. bidirectional echo suppression & Ctrl+V/Cmd+V paste)
   - `cargo clippy --workspace --offline --all-targets -- -D warnings`
   - `! rg -n 'todo!\(|unimplemented!\(' crates/`
-- **Git Commit:** `feat: milestone 3.2 video decoder and audio engine` (3.1 SHA: `789c698`; 3.2 SHA recorded in next update)
+- **Git Commit:** `feat: milestone 3.3 gpu renderer and input clipboard control` (3.2 SHA: `b70c10c`; 3.3 SHA recorded in next update)
 - **Known Issues / Pre-Flight Notes:**
-  - `index.crates.io` remains unreachable offline; runtime `dlopen` keeps all crates zero-dep and offline-testable.
-  - Non-Linux `#[cfg(target_os = ...)]` modules (`freebsd.rs`, `windows.rs`, `macos.rs`) were audited manually and not cross-compiled on Linux x86_64.
-  - No GPU device node / audio daemon runs in this headless VM; HW probes gracefully fall back to SW (`OpenH264`) and audio playback is verified via `CaptureSink`/`NullSink`.
-  - `VideoCodec::H265` falls back to `FallbackDecoder` when HW decoding is unavailable (no SW HEVC lib installed on VM).
-- **Next Milestone ID:** `Milestone 3.3` (`parycr-render` and `parycr-control`)
+  - `index.crates.io` remains unreachable offline; all 6 crates compile and test 100% offline with zero external crates.io dependencies.
+  - Native OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) is probed and GL/EGL planar texture + GLSL compile is live-tested; full `wgpu` window swapchain binding can be noted as a follow-up when online or wired to X11/Wayland/Win32/AppKit surface presenters.
+  - Non-Linux `#[cfg(target_os = ...)]` modules (`windows.rs`, `macos.rs`, `freebsd.rs`) were audited manually (not cross-compiled on Linux x86_64).
+- **Next Milestone ID:** `Milestone 3.4` (`parycr-core` and `parycr-cli` end-to-end integration)
