@@ -1,0 +1,44 @@
+plugins {
+    id 'base'
+}
+
+def androidHome = System.getenv('ANDROID_HOME') ?: '/opt/android-sdk'
+def apiLevel = (project.findProperty('androidApi') ?: '35').toString()
+def buildTools = (project.findProperty('buildTools') ?: '35.0.0').toString()
+def androidJar = file("${androidHome}/platforms/android-${apiLevel}/android.jar")
+def d8Bin = file("${androidHome}/build-tools/${buildTools}/d8")
+def classesDir = layout.buildDirectory.dir('classes')
+def dexDir = layout.buildDirectory.dir('dex')
+def outputDex = layout.buildDirectory.file('parycr-server.dex')
+
+tasks.register('compileJavaClasses', Exec) {
+    inputs.dir('src/main/java')
+    outputs.dir(classesDir)
+    doFirst {
+        classesDir.get().asFile.mkdirs()
+        def sources = fileTree('src/main/java').matching { include '**/*.java' }.files.collect { it.absolutePath }.sort()
+        commandLine(['javac', '--release', '11', '-cp', androidJar.absolutePath, '-d', classesDir.get().asFile.absolutePath] + sources)
+    }
+}
+
+tasks.register('buildDex', Exec) {
+    dependsOn 'compileJavaClasses'
+    inputs.dir(classesDir)
+    outputs.file(outputDex)
+    doFirst {
+        dexDir.get().asFile.mkdirs()
+        def classes = fileTree(classesDir).matching { include '**/*.class' }.files.collect { it.absolutePath }.sort()
+        commandLine([d8Bin.absolutePath, '--min-api', '30', '--lib', androidJar.absolutePath, '--output', dexDir.get().asFile.absolutePath] + classes)
+    }
+    doLast {
+        copy {
+            from(dexDir.get().file('classes.dex'))
+            into(layout.buildDirectory)
+            rename { 'parycr-server.dex' }
+        }
+    }
+}
+
+tasks.named('assemble') {
+    dependsOn 'buildDex'
+}

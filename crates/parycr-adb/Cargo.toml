@@ -1,0 +1,11 @@
+[package]
+name = "parycr-adb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ADB device discovery, tunneling, DEX deployment, and socket tuning for parycr"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }
