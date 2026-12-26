@@ -1,28 +1,31 @@
 # `parycr` Progress
 
-- **Current Status:** Milestone 3.4 complete — awaiting approval before `Milestone 3.5`
+- **Current Status:** Milestone 3.5 complete — all phases and milestones finished
 - **Completed Milestones:**
   - `Phase 1` (`f8cc7f4`): Deep analysis of uploaded `scrcpy 5.2` source (`docs/ANALYSIS.md`)
   - `Phase 2` (`bf32e09`): Architecture & crate design (`docs/ARCHITECTURE.md`)
-  - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, compiled `android-server/` (`parycr-server.dex`, 30 KiB)
+  - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, compiled `android-server/` (`parycr-server.dex`)
   - `Milestone 3.2` (`b70c10c`): Zero-external-crate `parycr-decoder` & `parycr-audio`
   - `Milestone 3.3` (`67fd62f`): Zero-external-crate `parycr-render` & `parycr-control`
-  - `Milestone 3.4`: End-to-end integration in `parycr-core` (`SessionConfig`, AIMD `BitrateController`, `AvSyncMonitor`, `SystemDiagnostics`, 4-thread `MirrorSession` over video/audio/control sockets) and `parycr-cli` (all required flags, `--probe`, `--list-devices`, Unix/Windows signal handling)
-- **Created / Modified Files (Milestone 3.4):**
-  - `Cargo.toml`, `Cargo.lock`
-  - `crates/parycr-core/` (`Cargo.toml`, `src/{lib,error,config,adaptive,diagnostics,session}.rs`)
-  - `crates/parycr-cli/` (`Cargo.toml`, `src/{main,args,signal}.rs`)
+  - `Milestone 3.4` (`2c89bbf`): End-to-end integration in `parycr-core` & `parycr-cli`
+  - `Milestone 3.5`: Full workspace debug/release audit, stripped binary & linkage audit, DEX rebuild audit, and cross-platform `README.md`
+- **Created / Modified Files (Milestone 3.5):**
+  - `README.md`
   - `PROGRESS.md`
 - **Last Passing Verification Commands:**
   - `cargo check --workspace --offline`
-  - `cargo test --workspace --offline` (**41 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render + 6 control + 5 core incl. 3-socket loopback integration test + 2 cli)
+  - `cargo test --workspace --offline` (**41 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render + 6 control + 5 core + 2 cli)
   - `cargo clippy --workspace --offline --all-targets -- -D warnings`
   - `! rg -n 'todo!\(|unimplemented!\(' crates/` (`NO_STUBS_FOUND`)
-  - `cargo run --offline -p parycr-cli -- --help`, `--version` (`parycr 0.1.0 (linux-x86_64)`), `--probe` (x11, vulkan/opengl/software, ffmpeg hw bridge, pipewire/pulseaudio/alsa/null, X11 clipboard)
-- **Git Commit:** `feat: milestone 3.4 core session integration and cli` (3.3 SHA: `67fd62f`; 3.4 SHA recorded in next update)
-- **Known Issues / Pre-Flight Notes:**
-  - `index.crates.io` remains unreachable offline; all 8 crates compile and test 100% offline with zero external crates.io dependencies.
-  - Native OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) is probed and GL/EGL planar texture + GLSL compile is live-tested; full `wgpu` window swapchain binding remains a follow-up when online or wired to native surface presenters.
-  - `VideoCodec::H265` uses `FallbackDecoder` when HW decode is unavailable.
+  - `Cargo.lock` confirmed to contain only the 8 `parycr-*` workspace crates (zero external crates.io packages)
+  - `./android-server/build-dex.sh` (`android-server/build/parycr-server.dex`, **30,144 bytes** / 29.4 KiB)
+  - `cargo build --release --offline --workspace` & `cargo test --release --offline --workspace` (**41 passed**)
+  - Release audit: `target/release/parycr` = **708,472 bytes** (692 KiB), stripped ELF 64-bit LSB pie executable (`x86-64`), `ldd` links only `linux-vdso.so.1`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `/lib64/ld-linux-x86-64.so.2`
+  - Release smoke tests: `./target/release/parycr --version`, `--help`, and `--probe`
+- **Git Commit:** `docs: milestone 3.5 release audit and cross-platform readme` (3.4 SHA: `2c89bbf`)
+- **Known Issues / Scope Notes:**
+  - `index.crates.io` was unreachable offline; all 8 workspace crates build 100% offline with zero external crates.io dependencies and dynamically load native media/audio/graphics libraries.
+  - Interactive OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) remains a follow-up (graphics probes, WGSL/GLSL shaders, headless EGL/GL compile, and CPU reference pipeline are verified).
+  - `VideoCodec::H265` falls back to raw `PRFW` `FallbackDecoder` when hardware decode is unavailable.
   - Non-Linux `#[cfg(target_os = ...)]` modules (`windows.rs`, `macos.rs`, `freebsd.rs`) were audited manually (not cross-compiled on Linux x86_64).
-- **Next Milestone ID:** `Milestone 3.5` (full workspace audit, release build size/optimization check, and cross-platform `README.md`)
+- **Next Milestone ID:** `None (complete)`
