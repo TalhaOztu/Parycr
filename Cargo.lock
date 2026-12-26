@@ -10,5 +10,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "parycr-audio"
+version = "0.1.0"
+dependencies = [
+ "parycr-protocol",
+]
+
+[[package]]
+name = "parycr-decoder"
+version = "0.1.0"
+dependencies = [
+ "parycr-protocol",
+]
+
+[[package]]
 name = "parycr-protocol"
 version = "0.1.0"

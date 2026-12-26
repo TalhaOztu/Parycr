@@ -1,0 +1,11 @@
+[package]
+name = "parycr-decoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Hardware-first video decoder with runtime-loaded OpenH264/dav1d SW fallback and FramePool"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }

@@ -1,0 +1,11 @@
+[package]
+name = "parycr-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Low-latency Opus audio decoder, adaptive jitter buffer, drift resampler, and cross-platform output"
+
+[dependencies]
+parycr-protocol = { path = "../parycr-protocol" }

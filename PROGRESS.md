@@ -1,28 +1,29 @@
 # `parycr` Progress
 
-- **Current Status:** Milestone 3.1 complete — awaiting approval before `Milestone 3.2`
+- **Current Status:** Milestone 3.2 complete — awaiting approval before `Milestone 3.3`
 - **Completed Milestones:**
   - `Phase 1` (`f8cc7f4`): Deep analysis of uploaded `scrcpy 5.2` source (`docs/ANALYSIS.md`)
   - `Phase 2` (`bf32e09`): Architecture & crate design (`docs/ARCHITECTURE.md`)
-  - `Milestone 3.1`: Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, and compiled `android-server/` (`parycr-server.dex`, 30 KiB)
+  - `Milestone 3.1` (`789c698`): Root workspace `Cargo.toml`, zero-dep `parycr-protocol`, zero-dep `parycr-adb`, and compiled `android-server/` (`parycr-server.dex`, 30 KiB)
+  - `Milestone 3.2`: Zero-external-crate `parycr-decoder` (FramePool, bitstream parsers, HW probes + FFmpeg HW driver, runtime-loaded OpenH264 & dav1d) and `parycr-audio` (wait-free SPSC ring, RFC 6716 TOC + runtime-loaded `libopus` + PLC, adaptive jitter buffer + PI Catmull-Rom drift resampler, PipeWire/Pulse/ALSA/OSSv4/sndio/WASAPI/CoreAudio backends)
 - **Environment & Toolchain:**
   - Rust: `rustc 1.100.0`, `cargo 1.100.0`, `clippy 0.1.100` (`/opt/cargo/bin`)
-  - Android: `javac 21`, `/opt/android-sdk` (`android-34/35/36`, `build-tools 35.0.0/d8`, `adb`), `gradle 8.8`
+  - Runtime shared libs verified on VM: `libopenh264.so.7`, `libdav1d.so.7`, `libavcodec.so.60`, `libavutil.so.58`, `libva.so.2`, `libva-drm.so.2`, `libvulkan.so.1`, `libopus.so.0`, `libpulse-simple.so.0`, `libpipewire-0.3.so.0`, `libasound.so.2`, `libsndio.so.7`
   - Reference source: `/tmp/scrcpy-ref/scrcpy-master` (untracked; never copy into repo)
-- **Created / Modified Files (Milestone 3.1):**
+- **Created / Modified Files (Milestone 3.2):**
   - `Cargo.toml`, `Cargo.lock`
-  - `crates/parycr-protocol/` (`Cargo.toml`, `src/{lib,error,hash,handshake,frame,control}.rs`)
-  - `crates/parycr-adb/` (`Cargo.toml`, `src/{lib,error,device,socket,tunnel,client}.rs`)
-  - `android-server/` (`build-dex.sh`, `build.gradle`, `src/main/java/com/parycr/server/{Options,Protocol,DesktopConnection,DisplayCapture,VideoEncoder,AudioStreamer,ClipboardWatcher,ControlHandler,Server}.java`)
+  - `crates/parycr-decoder/` (`Cargo.toml`, `src/{lib,error,dynlib,frame,bitstream}.rs`, `src/hw/{mod,unix,windows,macos,ffmpeg_hw}.rs`, `src/sw/{mod,openh264,dav1d,fallback}.rs`)
+  - `crates/parycr-audio/` (`Cargo.toml`, `src/{lib,error,dynlib,ring,opus,jitter}.rs`, `src/output/{mod,linux,freebsd,windows,macos}.rs`)
   - `PROGRESS.md`
 - **Last Passing Verification Commands:**
-  - `cargo check -p parycr-protocol -p parycr-adb --offline`
-  - `cargo test -p parycr-protocol -p parycr-adb --offline` (10 passed: 6 protocol + 4 adb, incl. pinned Rust/Java FNV-1a parity `4d81de6256c5b8d4` and loopback socket tuning)
-  - `cargo clippy -p parycr-protocol -p parycr-adb --offline --all-targets -- -D warnings`
-  - `bash android-server/build-dex.sh` -> `android-server/build/parycr-server.dex` (30 KiB, gitignored)
-- **Git Commit:** `feat: milestone 3.1 workspace protocol adb and android server` (Phase 1: `f8cc7f4`, Phase 2: `bf32e09`; Milestone 3.1 SHA recorded in next update)
+  - `cargo check --workspace --offline`
+  - `cargo test --workspace --offline` (**22 passed**: 6 protocol + 4 adb + 6 decoder incl. live `libopenh264.so.7` 64×64 roundtrip & `dav1d` init + 6 audio incl. live `libopus.so.0` roundtrip/PLC & SPSC 100k stress)
+  - `cargo clippy --workspace --offline --all-targets -- -D warnings`
+  - `! rg -n 'todo!\(|unimplemented!\(' crates/`
+- **Git Commit:** `feat: milestone 3.2 video decoder and audio engine` (3.1 SHA: `789c698`; 3.2 SHA recorded in next update)
 - **Known Issues / Pre-Flight Notes:**
-  - `index.crates.io` is currently unreachable in this cloud sandbox and `/opt/cargo/registry` is empty. `parycr-protocol` and `parycr-adb` have zero external dependencies and build/test offline; Milestone 3.2 (`parycr-decoder` and `parycr-audio`) will need crates.io access (or vendored/FFI system libs) if external crates (`openh264`, `rusty-opus`, `rtrb`, `cpal`) are required, otherwise pure-`std`/feature-gated architecture must be chosen.
-  - Linux audio/codec dev headers (`libasound2-dev`, `libopus-dev`, `libavcodec-dev`) are not pre-installed.
-  - `Server.java` compiles cleanly with one deprecation note (`Looper.prepareMainLooper()` on SDK 35).
-- **Next Milestone ID:** `Milestone 3.2` (`parycr-decoder` and `parycr-audio`)
+  - `index.crates.io` remains unreachable offline; runtime `dlopen` keeps all crates zero-dep and offline-testable.
+  - Non-Linux `#[cfg(target_os = ...)]` modules (`freebsd.rs`, `windows.rs`, `macos.rs`) were audited manually and not cross-compiled on Linux x86_64.
+  - No GPU device node / audio daemon runs in this headless VM; HW probes gracefully fall back to SW (`OpenH264`) and audio playback is verified via `CaptureSink`/`NullSink`.
+  - `VideoCodec::H265` falls back to `FallbackDecoder` when HW decoding is unavailable (no SW HEVC lib installed on VM).
+- **Next Milestone ID:** `Milestone 3.3` (`parycr-render` and `parycr-control`)

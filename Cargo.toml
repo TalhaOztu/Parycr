@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/parycr-protocol",
     "crates/parycr-adb",
+    "crates/parycr-decoder",
+    "crates/parycr-audio",
 ]
 
 [workspace.package]
