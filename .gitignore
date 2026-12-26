@@ -1,0 +1,26 @@
+# Rust build outputs (keep Cargo.lock tracked for binary workspace)
+/target/
+**/*.rs.bk
+
+# Android / Gradle build outputs
+android-server/**/build/
+android-server/.gradle/
+android-server/build/
+android-server/captures/
+*.apk
+*.dex
+*.jar
+local.properties
+
+# IDE / editor / OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Temporary logs and scratch artifacts
+*.log
+/tmp/
