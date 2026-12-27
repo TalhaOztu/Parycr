@@ -68,8 +68,13 @@ fn main() -> ExitCode {
             };
 
             let hs = session.handshake();
+            let window_mode = if session.has_window() {
+                "native"
+            } else {
+                "headless"
+            };
             println!(
-                "Connected to '{}' ({}x{}, video={}, audio={})",
+                "Connected to '{}' ({}x{}, video={}, audio={}, window={window_mode})",
                 hs.device_name,
                 hs.width,
                 hs.height,
@@ -138,6 +143,7 @@ mod tests {
             "--no-clipboard-autosync",
             "--no-dynamic-bitrate",
             "--force-adb-forward",
+            "--headless",
             "--hw-decoder",
             "vaapi",
             "--graphics-backend",
@@ -168,6 +174,7 @@ mod tests {
         assert!(!cfg.clipboard_autosync);
         assert!(!cfg.dynamic_bitrate);
         assert!(cfg.force_adb_forward);
+        assert!(cfg.headless);
         assert_eq!(cfg.hw_decoder, HwBackendKind::VaApi);
         assert_eq!(cfg.graphics_backend, GraphicsBackend::Vulkan);
         assert_eq!(cfg.audio_backend, AudioBackendKind::PipeWire);

@@ -13,8 +13,8 @@ use parycr_audio::{
     open_audio_sink, AudioBackendKind, AudioEngine, AudioSink, AudioStats, NullSink,
 };
 use parycr_control::{
-    ClipboardBackend, ClipboardStats, ClipboardSyncConfig, ControlRouter, HostInputEvent,
-    ViewportGeometry,
+    ClipboardBackend, ClipboardStats, ClipboardSyncConfig, ControlRouter, HostInputEvent, HostKey,
+    KeyModifiers, MouseButton, ViewportGeometry,
 };
 use parycr_decoder::{
     create_decoder, ActiveBackend, ColorInfo, DecodedFrame, FramePool, ParameterSetCache,
@@ -24,7 +24,8 @@ use parycr_protocol::{
     MAX_VIDEO_PACKET_LEN,
 };
 use parycr_render::{
-    GraphicsBackend, RenderStats, Renderer, VideoFrameConsumer, VideoFrameQueue,
+    GraphicsBackend, NativeWindow, RenderStats, Renderer, VideoFrameConsumer, VideoFrameQueue,
+    WindowConfig, WindowEvent, WindowKey, WindowModifiers, WindowMouseButton,
 };
 
 use crate::adaptive::{AvSyncMonitor, BitrateController};
@@ -36,6 +37,178 @@ const FRAME_RETURN_CAPACITY: usize = 8;
 const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const ADAPTIVE_TICK_INTERVAL: Duration = Duration::from_secs(1);
 const PING_INTERVAL: Duration = Duration::from_secs(2);
+
+fn map_window_key(key: WindowKey) -> HostKey {
+    match key {
+        WindowKey::A => HostKey::A,
+        WindowKey::B => HostKey::B,
+        WindowKey::C => HostKey::C,
+        WindowKey::D => HostKey::D,
+        WindowKey::E => HostKey::E,
+        WindowKey::F => HostKey::F,
+        WindowKey::G => HostKey::G,
+        WindowKey::H => HostKey::H,
+        WindowKey::I => HostKey::I,
+        WindowKey::J => HostKey::J,
+        WindowKey::K => HostKey::K,
+        WindowKey::L => HostKey::L,
+        WindowKey::M => HostKey::M,
+        WindowKey::N => HostKey::N,
+        WindowKey::O => HostKey::O,
+        WindowKey::P => HostKey::P,
+        WindowKey::Q => HostKey::Q,
+        WindowKey::R => HostKey::R,
+        WindowKey::S => HostKey::S,
+        WindowKey::T => HostKey::T,
+        WindowKey::U => HostKey::U,
+        WindowKey::V => HostKey::V,
+        WindowKey::W => HostKey::W,
+        WindowKey::X => HostKey::X,
+        WindowKey::Y => HostKey::Y,
+        WindowKey::Z => HostKey::Z,
+        WindowKey::Digit0 => HostKey::Digit0,
+        WindowKey::Digit1 => HostKey::Digit1,
+        WindowKey::Digit2 => HostKey::Digit2,
+        WindowKey::Digit3 => HostKey::Digit3,
+        WindowKey::Digit4 => HostKey::Digit4,
+        WindowKey::Digit5 => HostKey::Digit5,
+        WindowKey::Digit6 => HostKey::Digit6,
+        WindowKey::Digit7 => HostKey::Digit7,
+        WindowKey::Digit8 => HostKey::Digit8,
+        WindowKey::Digit9 => HostKey::Digit9,
+        WindowKey::Minus => HostKey::Minus,
+        WindowKey::Equals => HostKey::Equals,
+        WindowKey::LeftBracket => HostKey::LeftBracket,
+        WindowKey::RightBracket => HostKey::RightBracket,
+        WindowKey::Backslash => HostKey::Backslash,
+        WindowKey::Semicolon => HostKey::Semicolon,
+        WindowKey::Apostrophe => HostKey::Apostrophe,
+        WindowKey::Grave => HostKey::Grave,
+        WindowKey::Comma => HostKey::Comma,
+        WindowKey::Period => HostKey::Period,
+        WindowKey::Slash => HostKey::Slash,
+        WindowKey::Enter => HostKey::Enter,
+        WindowKey::Escape => HostKey::Escape,
+        WindowKey::Backspace => HostKey::Backspace,
+        WindowKey::Tab => HostKey::Tab,
+        WindowKey::Space => HostKey::Space,
+        WindowKey::Delete => HostKey::Delete,
+        WindowKey::Insert => HostKey::Insert,
+        WindowKey::ArrowUp => HostKey::ArrowUp,
+        WindowKey::ArrowDown => HostKey::ArrowDown,
+        WindowKey::ArrowLeft => HostKey::ArrowLeft,
+        WindowKey::ArrowRight => HostKey::ArrowRight,
+        WindowKey::Home => HostKey::Home,
+        WindowKey::End => HostKey::End,
+        WindowKey::PageUp => HostKey::PageUp,
+        WindowKey::PageDown => HostKey::PageDown,
+        WindowKey::F1 => HostKey::F1,
+        WindowKey::F2 => HostKey::F2,
+        WindowKey::F3 => HostKey::F3,
+        WindowKey::F4 => HostKey::F4,
+        WindowKey::F5 => HostKey::F5,
+        WindowKey::F6 => HostKey::F6,
+        WindowKey::F7 => HostKey::F7,
+        WindowKey::F8 => HostKey::F8,
+        WindowKey::F9 => HostKey::F9,
+        WindowKey::F10 => HostKey::F10,
+        WindowKey::F11 => HostKey::F11,
+        WindowKey::F12 => HostKey::F12,
+        WindowKey::ShiftLeft => HostKey::ShiftLeft,
+        WindowKey::ShiftRight => HostKey::ShiftRight,
+        WindowKey::ControlLeft => HostKey::ControlLeft,
+        WindowKey::ControlRight => HostKey::ControlRight,
+        WindowKey::AltLeft => HostKey::AltLeft,
+        WindowKey::AltRight => HostKey::AltRight,
+        WindowKey::MetaLeft => HostKey::MetaLeft,
+        WindowKey::MetaRight => HostKey::MetaRight,
+        WindowKey::VolumeUp => HostKey::VolumeUp,
+        WindowKey::VolumeDown => HostKey::VolumeDown,
+        WindowKey::Power => HostKey::Power,
+        WindowKey::AndroidBack => HostKey::AndroidBack,
+        WindowKey::AndroidHome => HostKey::AndroidHome,
+        WindowKey::AndroidAppSwitch => HostKey::AndroidAppSwitch,
+        WindowKey::Unknown => HostKey::Unknown,
+    }
+}
+
+fn map_window_modifiers(m: WindowModifiers) -> KeyModifiers {
+    let mut out = KeyModifiers::empty();
+    if m.shift {
+        out = out.with(KeyModifiers::SHIFT);
+    }
+    if m.ctrl {
+        out = out.with(KeyModifiers::CTRL);
+    }
+    if m.alt {
+        out = out.with(KeyModifiers::ALT);
+    }
+    if m.meta {
+        out = out.with(KeyModifiers::META);
+    }
+    out
+}
+
+/// Converts a native window input event into a control-layer [`HostInputEvent`].
+/// Returns `None` for window lifecycle events (`CloseRequested`, `Resized`, `RedrawRequested`).
+pub fn translate_window_event(ev: WindowEvent) -> Option<HostInputEvent> {
+    match ev {
+        WindowEvent::Key {
+            key,
+            pressed,
+            repeat,
+            modifiers,
+            text,
+        } => Some(HostInputEvent::Key {
+            key: map_window_key(key),
+            pressed,
+            repeat,
+            modifiers: map_window_modifiers(modifiers),
+            text,
+        }),
+        WindowEvent::PointerButton {
+            button,
+            pressed,
+            x,
+            y,
+        } => Some(HostInputEvent::PointerButton {
+            button: match button {
+                WindowMouseButton::Left => MouseButton::Left,
+                WindowMouseButton::Right => MouseButton::Right,
+                WindowMouseButton::Middle => MouseButton::Middle,
+                WindowMouseButton::Back => MouseButton::Back,
+                WindowMouseButton::Forward => MouseButton::Forward,
+            },
+            pressed,
+            x,
+            y,
+        }),
+        WindowEvent::PointerMove { x, y } => Some(HostInputEvent::PointerMove { x, y }),
+        WindowEvent::Scroll { x, y, dx, dy } => Some(HostInputEvent::Scroll { x, y, dx, dy }),
+        WindowEvent::CloseRequested | WindowEvent::Resized { .. } | WindowEvent::RedrawRequested => {
+            None
+        }
+    }
+}
+
+fn fit_window_size(dev_w: u32, dev_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let mw = max_w.max(1);
+    let mh = max_h.max(1);
+    if dev_w == 0 || dev_h == 0 {
+        return (mw, mh);
+    }
+    let scale = (mw as f64 / dev_w as f64).min(mh as f64 / dev_h as f64);
+    let mut w = (dev_w as f64 * scale).round() as u32;
+    let mut h = (dev_h as f64 * scale).round() as u32;
+    if mw >= 160 && mh >= 160 {
+        w = w.max(160).min(mw);
+        h = h.max(160).min(mh);
+    } else {
+        w = w.clamp(1, mw);
+        h = h.clamp(1, mh);
+    }
+    (w, h)
+}
 
 /// Connected, already-tuned TCP streams for a mirroring session.
 pub struct SessionStreams {
@@ -203,7 +376,7 @@ impl MirrorSession {
     /// Initializes a live session directly over pre-connected TCP streams (used by both ADB
     /// startup and end-to-end loopback integration tests).
     pub fn from_streams(
-        config: SessionConfig,
+        mut config: SessionConfig,
         mut streams: SessionStreams,
         clipboard_override: Option<Box<dyn ClipboardBackend>>,
         audio_sink_override: Option<Box<dyn AudioSink>>,
@@ -217,7 +390,34 @@ impl MirrorSession {
 
         let mut decoder = create_decoder(config.to_decoder_config(handshake.video_codec, color))?;
         let video_backend = decoder.active_backend();
-        let renderer = Renderer::new(config.to_render_config(0))?;
+
+        let render_cfg = config.to_render_config(0);
+        let renderer = if !config.headless {
+            let (win_w, win_h) = fit_window_size(
+                handshake.width,
+                handshake.height,
+                config.window_width,
+                config.window_height,
+            );
+            let win_cfg = WindowConfig {
+                title: format!("parycr - {}", handshake.device_name),
+                width: win_w,
+                height: win_h,
+                present_mode: config.effective_present_mode(),
+                resizable: true,
+            };
+            match NativeWindow::open(win_cfg) {
+                Ok(win) => {
+                    let (actual_w, actual_h) = win.size();
+                    config.window_width = actual_w;
+                    config.window_height = actual_h;
+                    Renderer::with_window(render_cfg, win)?
+                }
+                Err(_) => Renderer::new(render_cfg)?,
+            }
+        } else {
+            Renderer::new(render_cfg)?
+        };
 
         let (frame_producer, frame_consumer) = VideoFrameQueue::channel();
         let (frame_return_tx, frame_return_rx) =
@@ -498,9 +698,46 @@ impl MirrorSession {
         &self.renderer
     }
 
-    /// Processes pending device messages, polls clipboard autosync, renders the newest ready
-    /// frame (returning it to the decoder pool), and runs periodic AIMD/A-V/Ping ticks.
+    /// Returns `true` when attached to an interactive native desktop window.
+    pub fn has_window(&self) -> bool {
+        self.renderer.has_window()
+    }
+
+    /// Drains native window lifecycle and input events. Returns `Ok(false)` when the user
+    /// requested window close (`CloseRequested`) and session shutdown has been triggered.
+    pub fn poll_window_events(&mut self) -> Result<bool, CoreError> {
+        let events = self.renderer.poll_window_events();
+        for ev in events {
+            match ev {
+                WindowEvent::CloseRequested => {
+                    self.request_shutdown();
+                    return Ok(false);
+                }
+                WindowEvent::Resized { width, height } => {
+                    if width > 0 && height > 0 {
+                        self.resize(width, height)?;
+                        let _ = self.renderer.redraw_window();
+                    }
+                }
+                WindowEvent::RedrawRequested => {
+                    let _ = self.renderer.redraw_window();
+                }
+                other => {
+                    if let Some(inp) = translate_window_event(other) {
+                        let _ = self.send_input(inp);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Processes pending window/device messages, polls clipboard autosync, renders the newest
+    /// ready frame (returning it to the decoder pool), and runs periodic AIMD/A-V/Ping ticks.
     pub fn step_render(&mut self) -> Result<bool, CoreError> {
+        if !self.poll_window_events()? {
+            return Ok(false);
+        }
         self.drain_device_messages()?;
 
         let now = Instant::now();

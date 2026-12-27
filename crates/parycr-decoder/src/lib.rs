@@ -20,6 +20,7 @@ pub use hw::ffmpeg_hw::{
 };
 pub use hw::{probe_available_backends, HwBackendKind, HwProbeReport};
 pub use sw::dav1d::Dav1dDecoder;
+pub use sw::de265::LibDe265Decoder;
 pub use sw::fallback::{
     encode_raw_fallback_packet, FallbackDecoder, RAW_FALLBACK_HEADER_LEN, RAW_FALLBACK_MAGIC,
 };
@@ -37,6 +38,7 @@ pub enum ActiveBackend {
     VideoToolbox,
     FfmpegHw,
     OpenH264,
+    LibDe265,
     Dav1d,
     Fallback,
 }
@@ -135,11 +137,17 @@ pub fn create_decoder(config: DecoderConfig) -> Result<Box<dyn VideoDecoder>, De
                 config.pool_capacity,
             )))
         }
-        VideoCodec::H265 => Ok(Box::new(FallbackDecoder::new(
-            config.codec,
-            config.color,
-            config.pool_capacity,
-        ))),
+        VideoCodec::H265 => {
+            if let Ok(dec) = LibDe265Decoder::new(config.color, config.pool_capacity, config.threads)
+            {
+                return Ok(Box::new(dec));
+            }
+            Ok(Box::new(FallbackDecoder::new(
+                config.codec,
+                config.color,
+                config.pool_capacity,
+            )))
+        }
     }
 }
 
@@ -529,5 +537,59 @@ mod tests {
         }
 
         dec.recycle_frame(frame);
+    }
+
+    #[test]
+    fn live_libde265_decode_64x64_roundtrip() {
+        // Verified 98-byte HEVC Annex-B frame (VPS + SPS + PPS + IDR_N_LP, solid 64x64 Y=180 U=96 V=160).
+        let hevc_frame: [u8; 98] = [
+            0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x04, 0x08, 0x00, 0x00,
+            0x03, 0x00, 0x9f, 0xa8, 0x00, 0x00, 0x03, 0x00, 0x00, 0x1e, 0xba, 0x02, 0x40,
+            0x00, 0x00, 0x00, 0x01, 0x42, 0x01, 0x01, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00, 0x9f,
+            0xa8, 0x00, 0x00, 0x03, 0x00, 0x00, 0x1e, 0xa0, 0x20, 0x81, 0x05, 0x96, 0xe9, 0x29,
+            0x30, 0xb8, 0x04, 0x00, 0x00, 0x0f, 0xa0, 0x00, 0x01, 0xd4, 0xc0, 0x20,
+            0x00, 0x00, 0x00, 0x01, 0x44, 0x01, 0xc0, 0x71, 0x81, 0x12,
+            0x00, 0x00, 0x01, 0x28, 0x01, 0xac, 0xf8, 0xca, 0x96, 0x17, 0x9e, 0xf7, 0xff, 0xbf,
+            0x52, 0x16, 0x5c, 0x1b, 0x30, 0xfc, 0xf8,
+        ];
+
+        let mut cfg = DecoderConfig::new(VideoCodec::H265);
+        cfg.preferred_hw = HwBackendKind::Auto;
+        let mut dec = create_decoder(cfg).unwrap();
+        assert_eq!(dec.active_backend(), ActiveBackend::LibDe265);
+        assert_eq!(dec.codec(), VideoCodec::H265);
+
+        let frame1 = dec
+            .decode(&hevc_frame, 77_777)
+            .unwrap()
+            .expect("libde265 should emit decoded 64x64 frame immediately");
+        assert_eq!(frame1.width, 64);
+        assert_eq!(frame1.height, 64);
+        assert_eq!(frame1.format, PixelFormat::Yuv420p);
+        assert_eq!(frame1.pts_us, 77_777);
+        assert!(frame1.key_frame);
+        let y0 = frame1.y[32 * frame1.y_stride + 32] as i32;
+        let u0 = frame1.u_or_uv[16 * frame1.uv_stride + 16] as i32;
+        let v0 = frame1.v[16 * frame1.v_stride + 16] as i32;
+        assert!((y0 - 180).abs() <= 3, "unexpected Y={y0}");
+        assert!((u0 - 96).abs() <= 3, "unexpected U={u0}");
+        assert!((v0 - 160).abs() <= 3, "unexpected V={v0}");
+
+        let y_ptr = frame1.y.as_ptr();
+        dec.recycle_frame(frame1);
+
+        // Second consecutive frame verifies streaming output and FramePool buffer reuse.
+        let frame2 = dec
+            .decode(&hevc_frame, 94_444)
+            .unwrap()
+            .expect("libde265 should emit second decoded frame immediately");
+        assert_eq!(frame2.pts_us, 94_444);
+        assert_eq!(frame2.y.as_ptr(), y_ptr);
+        dec.recycle_frame(frame2);
+
+        let flushed = dec.flush().unwrap();
+        for f in flushed {
+            dec.recycle_frame(f);
+        }
     }
 }

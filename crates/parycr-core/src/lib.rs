@@ -10,7 +10,7 @@ pub use adaptive::{AvSyncMonitor, BitrateController};
 pub use config::SessionConfig;
 pub use diagnostics::{probe_system, SystemDiagnostics};
 pub use error::CoreError;
-pub use session::{MirrorSession, SessionStats, SessionStreams};
+pub use session::{translate_window_event, MirrorSession, SessionStats, SessionStreams};
 
 #[cfg(test)]
 mod tests {
@@ -20,15 +20,26 @@ mod tests {
 
     use parycr_audio::{AudioOutputConfig, CaptureSink};
     use parycr_control::{HostInputEvent, HostKey, KeyModifiers, MemoryClipboard};
-    use parycr_decoder::{encode_raw_fallback_packet, HwBackendKind, PixelFormat};
+    use parycr_decoder::{ActiveBackend, HwBackendKind};
     use parycr_protocol::{
         clipboard_hash, write_packet, AudioCodec, ColorMatrix, ColorRange, ControlMessage,
         DeviceMessage, HandshakeFlags, MediaPacketHeader, PacketFlags, SessionHandshake,
         VideoCodec,
     };
-    use parycr_render::PresentMode;
+    use parycr_render::{PresentMode, WindowEvent, WindowKey, WindowModifiers, WindowMouseButton};
 
     use super::*;
+
+    // Verified 98-byte HEVC Annex-B frame (VPS + SPS + PPS + IDR_N_LP, solid 64x64 Y=180 U=96 V=160).
+    const TEST_HEVC_64X64: [u8; 98] = [
+        0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x04, 0x08, 0x00, 0x00, 0x03,
+        0x00, 0x9f, 0xa8, 0x00, 0x00, 0x03, 0x00, 0x00, 0x1e, 0xba, 0x02, 0x40, 0x00, 0x00, 0x00,
+        0x01, 0x42, 0x01, 0x01, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00, 0x9f, 0xa8, 0x00, 0x00, 0x03,
+        0x00, 0x00, 0x1e, 0xa0, 0x20, 0x81, 0x05, 0x96, 0xe9, 0x29, 0x30, 0xb8, 0x04, 0x00, 0x00,
+        0x0f, 0xa0, 0x00, 0x01, 0xd4, 0xc0, 0x20, 0x00, 0x00, 0x00, 0x01, 0x44, 0x01, 0xc0, 0x71,
+        0x81, 0x12, 0x00, 0x00, 0x01, 0x28, 0x01, 0xac, 0xf8, 0xca, 0x96, 0x17, 0x9e, 0xf7, 0xff,
+        0xbf, 0x52, 0x16, 0x5c, 0x1b, 0x30, 0xfc, 0xf8,
+    ];
 
     fn connected_tcp_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -145,24 +156,15 @@ mod tests {
             };
             hs.write_to(&mut video_server).unwrap();
 
-            // Send two real PRFW 64x64 Yuv420p frames on the video socket.
-            let y = vec![180u8; 64 * 64];
-            let u = vec![128u8; 32 * 32];
-            let v = vec![128u8; 32 * 32];
+            // Send two real 98-byte HEVC Annex-B frames decoded live via libde265.
             for i in 0..2u64 {
-                let raw = encode_raw_fallback_packet(64, 64, PixelFormat::Yuv420p, i == 0, &y, &u, &v)
-                    .unwrap();
                 let hdr = MediaPacketHeader {
                     pts_us: (i + 1) * 16_666,
-                    flags: if i == 0 {
-                        PacketFlags::default().with(PacketFlags::KEY_FRAME)
-                    } else {
-                        PacketFlags::default()
-                    },
+                    flags: PacketFlags::default().with(PacketFlags::KEY_FRAME),
                     meta: 0,
-                    payload_len: raw.len() as u32,
+                    payload_len: TEST_HEVC_64X64.len() as u32,
                 };
-                write_packet(&mut video_server, hdr, &raw).unwrap();
+                write_packet(&mut video_server, hdr, &TEST_HEVC_64X64).unwrap();
             }
 
             // Send two valid RFC 6716 20 ms stereo Opus silence packets + one PLC discontinuity.
@@ -237,6 +239,7 @@ mod tests {
             window_width: 128,
             window_height: 128,
             clipboard_autosync: true,
+            headless: true,
             ..SessionConfig::default()
         };
         let streams = SessionStreams {
@@ -251,6 +254,7 @@ mod tests {
             Some(Box::new(capture_sink)),
         )
         .unwrap();
+        assert!(!session.has_window());
 
         session.send_ping().unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -294,6 +298,7 @@ mod tests {
         assert!(saw_ping, "mock server should receive Ping");
         assert!(saw_paste_clip, "mock server should receive atomic Ctrl+V SetClipboard");
         assert_eq!(final_stats.device_name, "Mock Pixel");
+        assert_eq!(final_stats.video_backend, ActiveBackend::LibDe265);
         assert!(final_stats.render_stats.presented_frames >= 1);
         assert!(final_stats.video_packets >= 2);
         assert!(final_stats.audio_packets >= 3);
@@ -302,5 +307,139 @@ mod tests {
         assert!(final_stats.clipboard_stats.echoes_suppressed >= 1);
         assert_eq!(final_stats.clipboard_stats.acks_received, 1);
         assert!(!captured_audio.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn window_event_translation_covers_keys_pointer_and_scroll() {
+        assert_eq!(translate_window_event(WindowEvent::CloseRequested), None);
+        assert_eq!(
+            translate_window_event(WindowEvent::Resized {
+                width: 800,
+                height: 600
+            }),
+            None
+        );
+        assert_eq!(translate_window_event(WindowEvent::RedrawRequested), None);
+
+        let key = translate_window_event(WindowEvent::Key {
+            key: WindowKey::V,
+            pressed: true,
+            repeat: 0,
+            modifiers: WindowModifiers {
+                ctrl: true,
+                shift: true,
+                ..Default::default()
+            },
+            text: None,
+        })
+        .unwrap();
+        assert!(matches!(
+            key,
+            HostInputEvent::Key {
+                key: HostKey::V,
+                pressed: true,
+                ..
+            }
+        ));
+
+        let click = translate_window_event(WindowEvent::PointerButton {
+            button: WindowMouseButton::Left,
+            pressed: true,
+            x: 12.0,
+            y: 24.0,
+        })
+        .unwrap();
+        assert!(matches!(click, HostInputEvent::PointerButton { .. }));
+
+        let mv = translate_window_event(WindowEvent::PointerMove { x: 15.0, y: 25.0 }).unwrap();
+        assert!(matches!(mv, HostInputEvent::PointerMove { .. }));
+
+        let sc = translate_window_event(WindowEvent::Scroll {
+            x: 15.0,
+            y: 25.0,
+            dx: 0.0,
+            dy: 1.0,
+        })
+        .unwrap();
+        assert!(matches!(sc, HostInputEvent::Scroll { .. }));
+    }
+
+    #[test]
+    fn loopback_session_with_live_window_when_display_available() {
+        let has_display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        if !has_display {
+            eprintln!("skipping live window MirrorSession test (DISPLAY unset)");
+            return;
+        }
+
+        let (video_client, mut video_server) = connected_tcp_pair();
+        let (ctrl_client, _ctrl_server) = connected_tcp_pair();
+
+        let server_thread = thread::spawn(move || {
+            let hs = SessionHandshake {
+                flags: HandshakeFlags::default()
+                    .with(HandshakeFlags::CONTROL_ENABLED)
+                    .with(HandshakeFlags::COLORIMETRY_VALID),
+                video_codec: VideoCodec::H265,
+                color_matrix: ColorMatrix::Bt709,
+                color_range: ColorRange::Limited,
+                audio_codec: AudioCodec::None,
+                width: 64,
+                height: 64,
+                max_fps: 60,
+                audio_channels: 0,
+                audio_frame_ms: 0,
+                audio_sample_rate: 0,
+                device_name: "Windowed HEVC".to_string(),
+            };
+            hs.write_to(&mut video_server).unwrap();
+            let hdr = MediaPacketHeader {
+                pts_us: 16_666,
+                flags: PacketFlags::default().with(PacketFlags::KEY_FRAME),
+                meta: 0,
+                payload_len: TEST_HEVC_64X64.len() as u32,
+            };
+            write_packet(&mut video_server, hdr, &TEST_HEVC_64X64).unwrap();
+        });
+
+        let config = SessionConfig {
+            video_codec: VideoCodec::H265,
+            hw_decoder: HwBackendKind::None,
+            audio_enabled: false,
+            clipboard_autosync: false,
+            window_width: 240,
+            window_height: 240,
+            headless: false,
+            ..SessionConfig::default()
+        };
+        let streams = SessionStreams {
+            video: video_client,
+            audio: None,
+            control: ctrl_client,
+        };
+        let mut session = MirrorSession::from_streams(
+            config,
+            streams,
+            Some(Box::new(MemoryClipboard::new())),
+            None,
+        )
+        .unwrap();
+        assert!(
+            session.has_window(),
+            "expected native X11+EGL window when DISPLAY is set"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if session.step_render().unwrap() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let stats = session.shutdown();
+        server_thread.join().unwrap();
+        assert_eq!(stats.video_backend, ActiveBackend::LibDe265);
+        assert!(stats.render_stats.presented_frames >= 1);
     }
 }

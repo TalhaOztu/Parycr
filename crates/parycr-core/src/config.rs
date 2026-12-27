@@ -39,6 +39,7 @@ pub struct SessionConfig {
     pub clipboard_autosync: bool,
     pub dynamic_bitrate: bool,
     pub force_adb_forward: bool,
+    pub headless: bool,
     pub connect_timeout: Duration,
 }
 
@@ -72,6 +73,7 @@ impl Default for SessionConfig {
             clipboard_autosync: true,
             dynamic_bitrate: true,
             force_adb_forward: false,
+            headless: false,
             connect_timeout: Duration::from_secs(10),
         }
     }

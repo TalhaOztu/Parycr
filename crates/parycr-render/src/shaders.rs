@@ -433,6 +433,19 @@ void main() {
 }
 "#;
 
+const FULLSCREEN_VERT_UPRIGHT_BODY: &str = r#"
+out vec2 v_uv;
+
+void main() {
+    vec2 pos = vec2(
+        (gl_VertexID == 1) ? 3.0 : -1.0,
+        (gl_VertexID == 2) ? 3.0 : -1.0
+    );
+    v_uv = vec2(pos.x * 0.5 + 0.5, pos.y * 0.5 + 0.5);
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+"#;
+
 const YUV_SCALE_FRAG_BODY: &str = r#"
 in vec2 v_uv;
 out vec4 frag_color;
@@ -877,6 +890,15 @@ pub fn fullscreen_vert_glsl(es: bool) -> String {
         format!("#version 300 es\n{FULLSCREEN_VERT_BODY}")
     } else {
         format!("#version 330 core\n{FULLSCREEN_VERT_BODY}")
+    }
+}
+
+/// Formats the upright (non-Y-flipped) fullscreen vertex shader for post-process FBO passes.
+pub fn fullscreen_vert_upright_glsl(es: bool) -> String {
+    if es {
+        format!("#version 300 es\n{FULLSCREEN_VERT_UPRIGHT_BODY}")
+    } else {
+        format!("#version 330 core\n{FULLSCREEN_VERT_UPRIGHT_BODY}")
     }
 }
 

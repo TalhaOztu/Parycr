@@ -1,6 +1,6 @@
 # `parycr` Progress
 
-- **Current Status:** Milestone 3.5 complete — all phases and milestones finished
+- **Current Status:** Complete and pushed to `origin/feat/parycr` (direct push to `main` returned HTTP 403 under sandbox policy)
 - **Completed Milestones:**
   - `Phase 1` (`f8cc7f4`): Deep analysis of uploaded `scrcpy 5.2` source (`docs/ANALYSIS.md`)
   - `Phase 2` (`bf32e09`): Architecture & crate design (`docs/ARCHITECTURE.md`)
@@ -8,24 +8,27 @@
   - `Milestone 3.2` (`b70c10c`): Zero-external-crate `parycr-decoder` & `parycr-audio`
   - `Milestone 3.3` (`67fd62f`): Zero-external-crate `parycr-render` & `parycr-control`
   - `Milestone 3.4` (`2c89bbf`): End-to-end integration in `parycr-core` & `parycr-cli`
-  - `Milestone 3.5`: Full workspace debug/release audit, stripped binary & linkage audit, DEX rebuild audit, and cross-platform `README.md`
-- **Created / Modified Files (Milestone 3.5):**
-  - `README.md`
-  - `PROGRESS.md`
+  - `Milestone 3.5` (`40fa6cd`): Full workspace debug/release audit, stripped binary & linkage audit, DEX rebuild audit, and cross-platform `README.md`
+  - `Post-3.5 Upgrade`: Runtime-loaded `libde265` software H.265/HEVC decoder (`ActiveBackend::LibDe265`), full OpenGL 3.3 Core / ES 3.0 shader pipeline (`GlShaderPipeline` incl. upright two-pass CAS FBO), OS-isolated interactive `NativeWindow` backends (X11+EGL, Win32+WGL, AppKit+NSOpenGL), live window/input loop wired into `MirrorSession` + `--headless` CLI flag, live `Xvfb` GPU & `XSendEvent` verification, and push to GitHub `origin/feat/parycr`
+- **Created / Modified Files (Post-3.5 Upgrade):**
+  - `crates/parycr-decoder/src/sw/de265.rs`, `src/sw/mod.rs`, `src/lib.rs`
+  - `crates/parycr-render/src/shaders.rs`, `src/gl_pipeline.rs`, `src/window/{mod,unix,windows,macos}.rs`, `src/lib.rs`
+  - `crates/parycr-core/src/config.rs`, `src/session.rs`, `src/lib.rs`
+  - `crates/parycr-cli/src/args.rs`, `src/main.rs`
+  - `README.md`, `PROGRESS.md`
 - **Last Passing Verification Commands:**
   - `cargo check --workspace --offline`
-  - `cargo test --workspace --offline` (**41 passed**: 6 protocol + 4 adb + 6 decoder + 6 audio + 6 render + 6 control + 5 core + 2 cli)
+  - `cargo test --workspace --offline` (**45 passed**: 4 adb + 6 audio + 2 cli + 6 control + 7 core + 7 decoder + 6 protocol + 7 render)
   - `cargo clippy --workspace --offline --all-targets -- -D warnings`
   - `! rg -n 'todo!\(|unimplemented!\(' crates/` (`NO_STUBS_FOUND`)
-  - `Cargo.lock` confirmed to contain only the 8 `parycr-*` workspace crates (zero external crates.io packages)
-  - `./android-server/build-dex.sh` (`android-server/build/parycr-server.dex`, **30,144 bytes** / 29.4 KiB)
-  - `cargo build --release --offline --workspace` & `cargo test --release --offline --workspace` (**41 passed**)
-  - Release audit: `target/release/parycr` = **708,472 bytes** (692 KiB), stripped ELF 64-bit LSB pie executable (`x86-64`), `ldd` links only `linux-vdso.so.1`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `/lib64/ld-linux-x86-64.so.2`
-  - Release smoke tests: `./target/release/parycr --version`, `--help`, and `--probe`
-- **Git Commit:** `docs: milestone 3.5 release audit and cross-platform readme` (3.4 SHA: `2c89bbf`)
+  - Live `Xvfb :99`: `DISPLAY=:99 cargo test -p parycr-render -p parycr-core --offline -- --nocapture` (single-pass Lanczos3, two-pass upright CAS FBO, black pillarbox bars, `XSendEvent` `KeyPress`/`PointerButton`/`WM_DELETE_WINDOW`, live HEVC `libde265` -> X11+EGL `MirrorSession`)
+  - `cargo build --release --offline --workspace` & `cargo test --release --offline --workspace` (**45 passed**)
+  - Release audit: `target/release/parycr` = **762,952 bytes** (746 KiB), stripped ELF 64-bit LSB pie executable (`x86-64`), `ldd` links only `linux-vdso.so.1`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `/lib64/ld-linux-x86-64.so.2`
+  - Release smoke tests: `./target/release/parycr --version`, `--help` (incl. `--headless`), and `--probe`
+  - `./android-server/build-dex.sh` (`parycr-server.dex`, **30,144 bytes** / 29.4 KiB)
+- **Git Commit:** `feat: add libde265 h265 decoder and interactive gpu window` (3.5 SHA: `40fa6cd`; pushed to `origin/feat/parycr`)
 - **Known Issues / Scope Notes:**
-  - `index.crates.io` was unreachable offline; all 8 workspace crates build 100% offline with zero external crates.io dependencies and dynamically load native media/audio/graphics libraries.
-  - Interactive OS window swapchain presentation (Vulkan/Metal/DX12/Wayland/X11 surfaces) remains a follow-up (graphics probes, WGSL/GLSL shaders, headless EGL/GL compile, and CPU reference pipeline are verified).
-  - `VideoCodec::H265` falls back to raw `PRFW` `FallbackDecoder` when hardware decode is unavailable.
-  - Non-Linux `#[cfg(target_os = ...)]` modules (`windows.rs`, `macos.rs`, `freebsd.rs`) were audited manually (not cross-compiled on Linux x86_64).
+  - `index.crates.io` was unreachable offline; all 8 workspace crates build 100% offline with zero external `crates.io` dependencies and dynamically load native media/audio/windowing/graphics libraries.
+  - Pure Wayland surfaces without XWayland (`DISPLAY`) fall back to headless mode.
+  - Non-Linux `#[cfg(target_os = ...)]` modules (`windows.rs`, `macos.rs`, `freebsd.rs`) were audited manually (not cross-compiled on Linux x86_64); ADB/DEX flows were tested with loopback mocks rather than a physical Android phone.
 - **Next Milestone ID:** `None (complete)`

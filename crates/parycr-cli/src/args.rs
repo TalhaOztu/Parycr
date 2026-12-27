@@ -148,6 +148,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(iter: I) -> Result<CliCommand,
             "--no-clipboard-autosync" => cfg.clipboard_autosync = false,
             "--no-dynamic-bitrate" => cfg.dynamic_bitrate = false,
             "--force-adb-forward" => cfg.force_adb_forward = true,
+            "--headless" => cfg.headless = true,
             "--hw-decoder" => cfg.hw_decoder = parse_hw_decoder(&next_val(flag)?)?,
             "--graphics-backend" => {
                 cfg.graphics_backend = GraphicsBackend::from_str(&next_val(flag)?)
@@ -214,6 +215,7 @@ OPTIONS:
       --adb-path <PATH>         Override adb executable path
       --server-path <PATH>      Override parycr-server.dex path
       --force-adb-forward       Force adb forward instead of adb reverse
+      --headless                Run without opening a desktop window
       --probe                   Probe host graphics, HW decode, audio, clipboard, and ADB
       --list-devices            List connected ADB devices and exit
   -h, --help                    Show this help message

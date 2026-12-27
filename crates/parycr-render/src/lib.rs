@@ -3,9 +3,11 @@
 pub mod cpu_pipeline;
 pub mod dynlib;
 pub mod error;
+pub mod gl_pipeline;
 pub mod pacer;
 pub mod platform;
 pub mod shaders;
+pub mod window;
 
 use std::fmt;
 use std::str::FromStr;
@@ -18,6 +20,7 @@ pub use cpu_pipeline::{
 };
 pub use dynlib::DynamicLibrary;
 pub use error::RenderError;
+pub use gl_pipeline::GlShaderPipeline;
 pub use pacer::{
     compute_viewport, physical_size, FramePacer, PresentDecision, PresentMode, RenderStats,
     VideoFrameConsumer, VideoFrameProducer, VideoFrameQueue, ViewportRect, FRAME_QUEUE_CAPACITY,
@@ -27,8 +30,12 @@ pub use platform::{
     GraphicsBackend, WindowSystem,
 };
 pub use shaders::{
-    cas_frag_glsl, fullscreen_vert_glsl, yuv_scale_frag_glsl, CasUniforms, ScaleUniforms,
-    CAS_FRAG_GLSL, CAS_WGSL, FULLSCREEN_VERT_GLSL, YUV_SCALE_FRAG_GLSL, YUV_SCALE_WGSL,
+    cas_frag_glsl, fullscreen_vert_glsl, fullscreen_vert_upright_glsl, yuv_scale_frag_glsl,
+    CasUniforms, ScaleUniforms, CAS_FRAG_GLSL, CAS_WGSL, FULLSCREEN_VERT_GLSL,
+    YUV_SCALE_FRAG_GLSL, YUV_SCALE_WGSL,
+};
+pub use window::{
+    NativeWindow, WindowConfig, WindowEvent, WindowKey, WindowModifiers, WindowMouseButton,
 };
 
 /// Scaling filter kernel used when resampling decoded video frames to the viewport.
@@ -167,6 +174,7 @@ pub struct Renderer {
     last_pts_us: Option<u64>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     gl_state: Option<GlUploadState>,
+    window: Option<NativeWindow>,
 }
 
 impl Renderer {
@@ -242,7 +250,85 @@ impl Renderer {
             last_pts_us: None,
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             gl_state,
+            window: None,
         })
+    }
+
+    /// Initializes a renderer presenting frames directly onto an interactive [`NativeWindow`].
+    pub fn with_window(mut config: RenderConfig, window: NativeWindow) -> Result<Self, RenderError> {
+        let (w, h) = window.size();
+        if w > 0 && h > 0 {
+            config.width = w;
+            config.height = h;
+        }
+        config.validate()?;
+        let active_backend = window.active_backend();
+        let pacer = FramePacer::new(config.present_mode, config.refresh_rate_hz);
+        Ok(Self {
+            config,
+            active_backend,
+            pacer,
+            rgba_buffer: Vec::new(),
+            cas_scratch: Vec::new(),
+            last_viewport: ViewportRect::default(),
+            last_src_dims: (0, 0),
+            last_pts_us: None,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            gl_state: None,
+            window: Some(window),
+        })
+    }
+
+    /// Returns `true` when attached to an interactive OS window.
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Drains non-blocking events from the attached [`NativeWindow`], if any.
+    pub fn poll_window_events(&mut self) -> Vec<WindowEvent> {
+        self.window
+            .as_mut()
+            .map(NativeWindow::poll_events)
+            .unwrap_or_default()
+    }
+
+    /// Redraws the most recently presented GPU frame without re-uploading from CPU memory.
+    pub fn redraw_window(&mut self) -> Result<(), RenderError> {
+        let Some(win) = self.window.as_mut() else {
+            return Ok(());
+        };
+        if self.last_src_dims.0 == 0 || self.last_src_dims.1 == 0 {
+            return Ok(());
+        }
+        let vp = compute_viewport(
+            self.config.width,
+            self.config.height,
+            self.last_src_dims.0,
+            self.last_src_dims.1,
+            self.config.rotation,
+        );
+        self.last_viewport = vp;
+        win.redraw_last(
+            vp,
+            self.config.scaler,
+            self.config.cas_strength,
+            self.config.rotation,
+        )
+    }
+
+    /// Updates the native window title if attached.
+    pub fn set_window_title(&mut self, title: &str) {
+        if let Some(win) = self.window.as_mut() {
+            win.set_title(title);
+        }
+    }
+
+    /// Reads back RGBA pixels from the attached native window framebuffer.
+    pub fn read_window_rgba(&self) -> Result<Vec<u8>, RenderError> {
+        let Some(win) = self.window.as_ref() else {
+            return Ok(self.rgba_buffer.clone());
+        };
+        win.read_pixels_rgba()
     }
 
     /// Returns the backend selected for this renderer instance.
@@ -366,22 +452,32 @@ impl Renderer {
             });
         }
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        if let Some(gl_state) = self.gl_state.as_mut() {
-            gl_state
-                .context
-                .upload_frame(&mut gl_state.textures, frame)?;
-        }
+        if let Some(win) = self.window.as_mut() {
+            win.present_frame(
+                frame,
+                viewport,
+                self.config.scaler,
+                self.config.cas_strength,
+                self.config.rotation,
+            )?;
+        } else {
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            if let Some(gl_state) = self.gl_state.as_mut() {
+                gl_state
+                    .context
+                    .upload_frame(&mut gl_state.textures, frame)?;
+            }
 
-        let params = SurfaceParams {
-            surface_w: self.config.width,
-            surface_h: self.config.height,
-            viewport,
-            scaler: self.config.scaler,
-            cas_strength: self.config.cas_strength,
-            rotation: self.config.rotation,
-        };
-        render_frame_into_surface(frame, params, &mut self.rgba_buffer, &mut self.cas_scratch)?;
+            let params = SurfaceParams {
+                surface_w: self.config.width,
+                surface_h: self.config.height,
+                viewport,
+                scaler: self.config.scaler,
+                cas_strength: self.config.cas_strength,
+                rotation: self.config.rotation,
+            };
+            render_frame_into_surface(frame, params, &mut self.rgba_buffer, &mut self.cas_scratch)?;
+        }
 
         self.last_viewport = viewport;
         self.last_src_dims = (frame.width, frame.height);
@@ -998,5 +1094,135 @@ mod tests {
         assert!(renderer.render_frame_with_gen(&same, 1, 0).unwrap());
         pool.recycle(same);
         assert_eq!(renderer.stats().presented_frames, 2);
+    }
+
+    #[test]
+    fn live_x11_egl_window_renders_shaders_and_receives_events() {
+        let has_display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        if !has_display {
+            eprintln!("skipping live X11/EGL window test (DISPLAY unset)");
+            return;
+        }
+
+        let win = NativeWindow::open(WindowConfig {
+            title: "parycr-test".to_string(),
+            width: 160,
+            height: 120,
+            present_mode: PresentMode::Immediate,
+            resizable: true,
+        })
+        .expect("NativeWindow should open against active DISPLAY");
+        assert_eq!(win.window_system(), WindowSystem::X11);
+        assert_eq!(win.active_backend(), GraphicsBackend::OpenGl);
+
+        let cfg = RenderConfig {
+            width: 160,
+            height: 120,
+            scaler: ScalerMode::Lanczos3,
+            cas_strength: 0.0,
+            ..Default::default()
+        };
+        let mut renderer = Renderer::with_window(cfg, win).unwrap();
+        assert!(renderer.has_window());
+
+        // Top half bright red, bottom half bright blue (BT.709 Limited).
+        let color = ColorInfo {
+            matrix: ColorMatrix::Bt709,
+            range: ColorRange::Limited,
+        };
+        let red_yuv = rgb_to_yuv_expected(255, 0, 0, color);
+        let blue_yuv = rgb_to_yuv_expected(0, 0, 255, color);
+        let mut pool = FramePool::new(2);
+        let mut frame = pool.acquire(64, 64, PixelFormat::Yuv420p, color).unwrap();
+        frame.pts_us = 1000;
+        for row in 0..64usize {
+            let yv = if row < 32 { red_yuv.0 } else { blue_yuv.0 };
+            frame.y[row * frame.y_stride..row * frame.y_stride + 64].fill(yv);
+        }
+        for row in 0..32usize {
+            let (uv, vv) = if row < 16 {
+                (red_yuv.1, red_yuv.2)
+            } else {
+                (blue_yuv.1, blue_yuv.2)
+            };
+            frame.u_or_uv[row * frame.uv_stride..row * frame.uv_stride + 32].fill(uv);
+            frame.v[row * frame.v_stride..row * frame.v_stride + 32].fill(vv);
+        }
+
+        // Single-pass Lanczos3 YUV->RGB shader.
+        assert!(renderer.render_frame_with_gen(&frame, 1, 0).unwrap());
+        let px1 = renderer.read_window_rgba().unwrap();
+        let idx = |w: usize, x: usize, y: usize| (y * w + x) * 4;
+        let top1 = &px1[idx(160, 80, 24)..idx(160, 80, 24) + 4];
+        let bot1 = &px1[idx(160, 80, 96)..idx(160, 80, 96) + 4];
+        assert!(
+            top1[0] > 190 && top1[2] < 60,
+            "single-pass top pixel should be red, got {top1:?}"
+        );
+        assert!(
+            bot1[2] > 190 && bot1[0] < 60,
+            "single-pass bottom pixel should be blue, got {bot1:?}"
+        );
+
+        // Two-pass Lanczos3 + AMD CAS FBO shader (verifies upright orientation & FBO pass).
+        renderer.set_cas_strength(0.5).unwrap();
+        assert!(renderer.render_frame_with_gen(&frame, 2, 0).unwrap());
+        let px2 = renderer.read_window_rgba().unwrap();
+        let top2 = &px2[idx(160, 80, 24)..idx(160, 80, 24) + 4];
+        let bot2 = &px2[idx(160, 80, 96)..idx(160, 80, 96) + 4];
+        assert!(
+            top2[0] > 190 && top2[2] < 60,
+            "CAS two-pass top pixel should remain red (upright), got {top2:?}"
+        );
+        assert!(
+            bot2[2] > 190 && bot2[0] < 60,
+            "CAS two-pass bottom pixel should remain blue (upright), got {bot2:?}"
+        );
+
+        // Pillarbox check: verify side bars clear to black on wide viewport (160x120 hosting 64x64 -> x=20..140).
+        let left_bar = &px2[idx(160, 4, 60)..idx(160, 4, 60) + 4];
+        let right_bar = &px2[idx(160, 155, 60)..idx(160, 155, 60) + 4];
+        assert!(
+            left_bar[0] < 10 && left_bar[1] < 10 && left_bar[2] < 10,
+            "left pillarbox bar should be black, got {left_bar:?}"
+        );
+        assert!(
+            right_bar[0] < 10 && right_bar[1] < 10 && right_bar[2] < 10,
+            "right pillarbox bar should be black, got {right_bar:?}"
+        );
+
+        // Verify X11 event loop receives KeyPress, PointerButton, and WM_DELETE_WINDOW.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            renderer
+                .window
+                .as_ref()
+                .unwrap()
+                .send_synthetic_test_events();
+            let events = renderer.poll_window_events();
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, WindowEvent::Key { key: WindowKey::A, pressed: true, .. })),
+                "expected synthetic KeyPress(A) in {events:?}"
+            );
+            assert!(
+                events.iter().any(|e| matches!(
+                    e,
+                    WindowEvent::PointerButton {
+                        button: WindowMouseButton::Left,
+                        pressed: true,
+                        ..
+                    }
+                )),
+                "expected synthetic left PointerButton in {events:?}"
+            );
+            assert!(
+                events.iter().any(|e| matches!(e, WindowEvent::CloseRequested)),
+                "expected synthetic CloseRequested in {events:?}"
+            );
+        }
+
+        pool.recycle(frame);
     }
 }
